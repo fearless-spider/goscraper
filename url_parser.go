@@ -12,7 +12,7 @@ func getURLsFromHTML(htmlBody string, baseURL *url.URL) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var urls []string
+	urls := make([]string, 0)
 	doc.Find("a[href]").Each(func(_ int, s *goquery.Selection) {
 		href, _ := s.Attr("href")
 		if href == "" {
@@ -33,7 +33,7 @@ func getImagesFromHTML(htmlBody string, baseURL *url.URL) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var images []string
+	images := make([]string, 0)
 	doc.Find("img[src]").Each(func(_ int, s *goquery.Selection) {
 		src, _ := s.Attr("src")
 		if src == "" {
