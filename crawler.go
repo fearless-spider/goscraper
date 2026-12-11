@@ -3,21 +3,26 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"sync"
 )
 
-// crawlPage uses recursion to traverse a website.
-func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
-	base, err := url.Parse(rawBaseURL)
-	if err != nil {
-		return
-	}
+type config struct {
+	pages              map[string]PageData
+	baseURL            *url.URL
+	mu                 *sync.Mutex
+	concurrencyControl chan struct{}
+	wg                 *sync.WaitGroup
+}
+
+// crawlPage uses concurrency and recursion to traverse a website.
+func (cfg *config) crawlPage(rawCurrentURL string) {
 	current, err := url.Parse(rawCurrentURL)
 	if err != nil {
 		return
 	}
 
 	// Make sure the rawCurrentURL is on the same domain as the rawBaseURL.
-	if current.Host != base.Host {
+	if current.Host != cfg.baseURL.Host {
 		return
 	}
 
@@ -27,16 +32,28 @@ func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
 		return
 	}
 
-	// If the pages map already has an entry for the normalized version, increment and be done.
-	if count, ok := pages[normalized]; ok {
-		pages[normalized] = count + 1
+	cfg.mu.Lock()
+	if _, ok := cfg.pages[normalized]; ok {
+		cfg.mu.Unlock()
 		return
 	}
+	// Mark as "started" with a placeholder to ensure "at most once" fetch.
+	cfg.pages[normalized] = PageData{URL: normalized}
+	cfg.mu.Unlock()
 
-	// Otherwise, add an entry to the pages map.
-	pages[normalized] = 1
+	// Acquire concurrency token.
+	cfg.concurrencyControl <- struct{}{}
 
-	// Get the HTML from the current URL.
+	success := false
+	defer func() {
+		<-cfg.concurrencyControl
+		if !success {
+			cfg.mu.Lock()
+			delete(cfg.pages, normalized)
+			cfg.mu.Unlock()
+		}
+	}()
+
 	fmt.Printf("Crawling: %s\n", rawCurrentURL)
 	html, err := getHTML(rawCurrentURL)
 	if err != nil {
@@ -44,15 +61,20 @@ func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
 		return
 	}
 
-	// Get all the URLs from the response body HTML.
-	baseURLObj, _ := url.Parse(rawBaseURL)
-	links, err := getURLsFromHTML(html, baseURLObj)
-	if err != nil {
-		return
-	}
+	data := extractPageData(html, rawCurrentURL)
+	data.URL = normalized // Ensure the URL field in PageData is normalized
+
+	cfg.mu.Lock()
+	cfg.pages[normalized] = data
+	cfg.mu.Unlock()
+	success = true
 
 	// Recursively crawl each URL on the page.
-	for _, link := range links {
-		crawlPage(rawBaseURL, link, pages)
+	for _, link := range data.OutgoingLinks {
+		cfg.wg.Add(1)
+		go func(l string) {
+			defer cfg.wg.Done()
+			cfg.crawlPage(l)
+		}(link)
 	}
 }
