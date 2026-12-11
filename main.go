@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"sync"
 )
 
@@ -13,11 +14,25 @@ func main() {
 		fmt.Println("no website provided")
 		os.Exit(1)
 	}
-	if len(args) > 1 {
+	if len(args) > 3 {
 		fmt.Println("too many arguments provided")
 		os.Exit(1)
 	}
 	baseURLStr := args[0]
+	maxPages := 1000 // Default value
+	maxConcurrency := 10
+
+	if len(args) >= 2 {
+		if val, err := strconv.Atoi(args[1]); err == nil {
+			maxConcurrency = val
+		}
+	}
+
+	if len(args) >= 3 {
+		if val, err := strconv.Atoi(args[2]); err == nil {
+			maxPages = val
+		}
+	}
 	fmt.Printf("starting crawl of: %s\n", baseURLStr)
 	baseURL, err := url.Parse(baseURLStr)
 	if err != nil {
@@ -30,8 +45,9 @@ func main() {
 		pages:              make(map[string]PageData),
 		baseURL:            baseURL,
 		mu:                 &sync.Mutex{},
-		concurrencyControl: make(chan struct{}, 10), // Limit to 10 concurrent requests
+		concurrencyControl: make(chan struct{}, maxConcurrency),
 		wg:                 &sync.WaitGroup{},
+		maxPages:           maxPages,
 	}
 
 	// Start the recursive crawl
