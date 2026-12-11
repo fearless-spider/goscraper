@@ -56,6 +56,11 @@ func main() {
 	// Wait for all crawlers to finish
 	cfg.wg.Wait()
 
+	// Generate JSON report
+	if err := writeJSONReport(cfg.pages, "report.json"); err != nil {
+		fmt.Printf("Error writing JSON report: %v\n", err)
+	}
+
 	fmt.Printf("\nFinal crawl results:\n")
 	cfg.mu.Lock()
 	for url, data := range cfg.pages {
